@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAT word catcher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one column. A listening bar on top (one switch, what it last heard), then the notebook of caught words, newest first. */
+:root {
+  --bg: #eef1f8;
+  --surface: #ffffff;
+  --ink: #14213d;
+  --muted: #5b6785;
+  --line: #cdd4e6;
+  --pencil: #f5b700;
+  --on-pencil: #14213d;
+  --alert: #c8324f;
+  --display: "Bricolage Grotesque", "Arial Narrow", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1526; --surface: #18223a; --ink: #e9edf8; --muted: #9aa6c4; --line: #2e3b5c;
+    --pencil: #f7c21c; --on-pencil: #14213d; --alert: #ff7d95; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1526; --surface: #18223a; --ink: #e9edf8; --muted: #9aa6c4; --line: #2e3b5c;
+  --pencil: #f7c21c; --on-pencil: #14213d; --alert: #ff7d95; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.5; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--pencil); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.app { max-width: 760px; margin: 0 auto; padding: 18px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; margin: 0; letter-spacing: -.01em; }
+.count { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.listen { background: var(--ink); color: var(--bg); border-radius: 14px; padding: 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 16px; align-items: center; }
+#toggle { width: 68px; height: 68px; border-radius: 50%; border: 0; background: var(--pencil); color: var(--on-pencil); display: grid; place-items: center; position: relative; }
+#toggle svg { width: 28px; height: 28px; }
+#toggle:disabled { opacity: .45; cursor: default; }
+#toggle[data-on="true"] { background: var(--alert); color: #fff; }
+#toggle[data-on="true"]::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 3px solid var(--alert); animation: ring 1.6s ease-out infinite; }
+@keyframes ring { from { transform: scale(.85); opacity: .9; } to { transform: scale(1.18); opacity: 0; } }
+.state { font-family: var(--display); font-weight: 700; font-size: 22px; line-height: 1.1; }
+.sub { font-size: 14px; opacity: .8; }
+.heard { grid-column: 1 / -1; border-top: 1px solid color-mix(in srgb, var(--bg) 25%, transparent); padding-top: 10px; font-size: 15px; min-height: 2.4em; overflow-wrap: anywhere; }
+.heard b { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; opacity: .7; margin-right: 8px; }
+.heard span { font-style: italic; opacity: .9; }
+.status { color: var(--pencil); font-weight: 700; font-size: 14px; margin-top: 4px; min-height: 1.5em; }
+
+form { display: flex; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.opt select { border: 1.5px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 8px; font: inherit; color: inherit; font-weight: 700; }
+.card.pending .def { color: var(--muted); font-style: italic; }
+#word { flex: 1; min-width: 0; border: 1.5px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 12px; }
+.btn { border: 1.5px solid var(--ink); background: transparent; border-radius: 10px; padding: 8px 14px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--ink); color: var(--surface); }
+.btn:disabled { opacity: .4; cursor: default; }
+.note { font-size: 14px; color: var(--alert); margin: 0; }
+
+.list { display: flex; flex-direction: column; gap: 12px; list-style: none; margin: 0; padding: 0; }
+.card { background: var(--surface); border: 1.5px solid var(--line); border-left: 5px solid var(--pencil); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+.card.sample { border-style: dashed; border-left-style: solid; opacity: .8; }
+.card h2 { font-family: var(--display); font-weight: 700; font-size: 24px; line-height: 1.1; margin: 0; overflow-wrap: anywhere; }
+.card h2 small { font-family: var(--body); font-weight: 400; font-size: 14px; color: var(--muted); margin-left: 8px; font-style: italic; }
+.card .def, .card .ex { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+.card .ex { color: var(--muted); font-style: italic; }
+.card .ex::before { content: "Example: "; font-style: normal; font-weight: 700; font-size: 13px; }
+.acts { display: flex; gap: 6px; }
+.acts button { border: 1.5px solid var(--line); background: transparent; border-radius: 8px; padding: 2px 9px; font-size: 13px; }
+.acts button:hover { border-color: var(--ink); }
+.tag { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+.tools { display: flex; gap: 8px; justify-content: flex-end; }
+@media (prefers-reduced-motion: reduce) { #toggle[data-on="true"]::after { animation: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>SAT word catcher</h1>
+    <span class="count" id="count">0 words</span>
+  </header>
+
+  <section class="listen" aria-label="Listening">
+    <button id="toggle" type="button" data-on="false" aria-pressed="false" aria-label="Start listening">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <div>
+      <div class="state" id="state">Not listening</div>
+      <div class="sub" id="sub">Tap once. I keep listening, even when you switch to another tab, and write down every word you say.</div>
+    </div>
+    <div class="heard"><b>Heard</b><span id="heard">Nothing yet. Say a word, for example “competence”.</span><div class="status" id="status" aria-live="polite"></div></div>
+  </section>
+
+  <form id="form" autocomplete="off">
+    <input id="word" type="text" placeholder="Or type a word to add" aria-label="Type a word to add">
+    <button class="btn" id="add" type="submit">Add</button>
+  </form>
+  <p class="note" id="note" hidden></p>
+
+  <ul class="list" id="list"></ul>
+  <div class="tools">
+    <button class="btn" id="clear" type="button" hidden>Clear list</button>
+    <button class="btn" id="export" type="button" hidden>Export as spreadsheet</button>
+    <button class="btn" id="copy" type="button" hidden>Copy list</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  var words = {}, want = false, live = false, rec = null, queue = [], working = false, clearArmed = false;
+  var SKIP = {}; "the a an and or but of to in on at for with is are was were be been am i you he she it we they me my your his her its our their this that these those do does did don't not no yes so um uh er hmm mm okay ok oh as by from if then than have has had will would can could".split(" ").forEach(function (w) { SKIP[w] = 1; });
+
+  function idOf(w) { return String(w).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60); }
+  try { var v = JSON.parse(localStorage.getItem("wordcatcher.words") || "{}"); if (v && typeof v === "object") words = v; } catch (e) {}
+  function save() { try { var o = {}; Object.keys(words).forEach(function (k) { if (!words[k].pending) o[k] = words[k]; }); localStorage.setItem("wordcatcher.words", JSON.stringify(o)); } catch (e) {} }
+  function note(t) { var n = $("note"); n.textContent = t || ""; n.hidden = !t; }
+  function status(t) { $("status").textContent = t || ""; }
+
+  var EXAMPLE = { word: "competence", part: "noun", definition: "The ability to do something well.", example: "She showed real competence in solving the equation." };
+  function card(id, w, isSample) {
+    var li = el("li", "card" + (isSample ? " sample" : "") + (w.pending ? " pending" : ""));
+    var h = el("h2", null, w.word); if (w.part) h.appendChild(el("small", null, w.part)); li.appendChild(h);
+    var acts = el("div", "acts");
+    if (isSample) acts.appendChild(el("span", "tag", "Sample entry"));
+    else { var x = el("button", null, "Remove"); x.type = "button"; x.setAttribute("aria-label", "Remove " + w.word); x.addEventListener("click", function () { delete words[id]; save(); render(); }); acts.appendChild(x); }
+    li.appendChild(acts);
+    li.appendChild(el("p", "def", w.definition)); if (w.example) li.appendChild(el("p", "ex", w.example));
+    return li;
+  }
+  function sorted() { return Object.keys(words).sort(function (a, b) { return (words[b].at || 0) - (words[a].at || 0); }); }
+  function render() {
+    var list = $("list"), ids = sorted(); list.textContent = "";
+    if (!ids.length) list.appendChild(card("", EXAMPLE, true));
+    ids.forEach(function (id) { list.appendChild(card(id, words[id], false)); });
+    $("count").textContent = ids.length + (ids.length === 1 ? " word" : " words");
+    $("copy").hidden = $("export").hidden = $("clear").hidden = !ids.length;
+  }
+
+  /* ---------- dictionary ---------- */
+  function pick(data) {
+    var first = null, withEx = null;
+    (Array.isArray(data) ? data : []).forEach(function (entry) {
+      (entry.meanings || []).forEach(function (m) {
+        (m.definitions || []).forEach(function (d) {
+          if (!d || !d.definition) return;
+          var o = { part: m.partOfSpeech || "", definition: d.definition, example: d.example || "" };
+          if (!first) first = o; if (!withEx && o.example) withEx = o;
+        });
+      });
+    });
+    return withEx || first;
+  }
+  function lookup(word) {
+    return fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word)).then(function (r) {
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json().then(pick);
+    });
+  }
+  function work() {
+    if (working) return; var w = queue.shift(); if (!w) return;
+    var id = idOf(w); working = true; status("Looking up: " + w);
+    lookup(w).then(function (d) {
+      if (!words[id]) return;
+      if (d) words[id] = { word: w, part: d.part, definition: d.definition, example: d.example || "No example sentence in the dictionary for this word.", at: words[id].at };
+      else words[id] = { word: w, part: "", definition: "Not found in the dictionary. It may have been misheard; remove it and say it again.", example: "", at: words[id].at };
+      status("Added: " + w);
+    }, function () {
+      if (words[id]) { delete words[id]; }
+      note("Couldn't reach the dictionary for “" + w + "”. Check your internet and say it again."); status("");
+    }).then(function () { save(); render(); working = false; setTimeout(work, 250); });
+  }
+  function addText(text) {
+    var seen = {};
+    (String(text).toLowerCase().match(/[a-z][a-z'-]*[a-z]|[a-z]/g) || []).forEach(function (w, i) {
+      var id = idOf(w); if (!id || SKIP[w] || words[id] || seen[id]) return; seen[id] = 1;
+      words[id] = { word: w, part: "", definition: "Looking up…", example: "", pending: true, at: Date.now() + i }; queue.push(w);
+    });
+    render(); work();
+  }
+
+  /* ---------- listening that stays on ---------- */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function paint() {
+    var t = $("toggle"); t.dataset.on = String(want && live); t.setAttribute("aria-pressed", String(want)); t.setAttribute("aria-label", want ? "Stop listening" : "Start listening");
+    if (!SR) { t.disabled = true; $("state").textContent = "No speech recognition in this browser"; $("sub").textContent = "Open this page in Chrome or Edge on a computer. You can still type words below."; return; }
+    if (want) { $("state").textContent = live ? "Listening" : "Reconnecting…"; $("sub").textContent = "Go and study. I keep listening in the background and write down every word you say. Tap to stop."; }
+    else { $("state").textContent = "Not listening"; $("sub").textContent = "Tap once. I keep listening, even when you switch to another tab, and write down every word you say."; }
+  }
+  function start() {
+    if (!want || !SR) return;
+    try { if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} } } catch (e) {}
+    rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = "en-US";
+    rec.onstart = function () { live = true; note(""); paint(); };
+    rec.onresult = function (e) {
+      var interim = "";
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var r = e.results[i], t = r[0] ? r[0].transcript : "";
+        if (r.isFinal) { $("heard").textContent = t.trim(); addText(t); } else interim += t;
+      }
+      if (interim.trim()) $("heard").textContent = interim.trim() + "…";
+    };
+    rec.onerror = function (e) {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { want = false; remember(); note("The microphone is blocked for this site. Click the lock icon in the address bar, allow the microphone, then tap the button."); }
+      else if (e.error === "audio-capture") { want = false; remember(); note("No microphone was found. Plug one in, then tap the button."); }
+    };
+    rec.onend = function () { live = false; paint(); if (want) setTimeout(start, 300); };
+    try { rec.start(); } catch (e) { setTimeout(start, 1000); }
+  }
+  function remember() { try { localStorage.setItem("wordcatcher.on", want ? "1" : "0"); } catch (e) {} }
+  $("toggle").addEventListener("click", function () {
+    want = !want; remember();
+    if (want) start(); else if (rec) { try { rec.stop(); } catch (e) {} }
+    paint();
+  });
+  setInterval(function () { if (want && !live) start(); }, 15000);
+
+  $("form").addEventListener("submit", function (e) { e.preventDefault(); var v = $("word").value; $("word").value = ""; addText(v); });
+  function lines() { return sorted().map(function (id) { return words[id]; }).filter(function (w) { return !w.pending; }); }
+  $("copy").addEventListener("click", function () {
+    var b = this, text = lines().map(function (w) { return w.word + (w.part ? " (" + w.part + ")" : "") + ": " + w.definition + (w.example ? " Example: " + w.example : ""); }).join("\n");
+    navigator.clipboard.writeText(text).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Couldn't copy"; }).then(function () { setTimeout(function () { b.textContent = "Copy list"; }, 1600); });
+  });
+  $("export").addEventListener("click", function () {
+    var q = function (v) { return '"' + String(v || "").replace(/"/g, '""') + '"'; };
+    var csv = "\ufeffWord,Part of speech,Definition,Example\r\n" + lines().map(function (w) { return [q(w.word), q(w.part), q(w.definition), q(w.example)].join(","); }).join("\r\n") + "\r\n";
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "sat-words.csv";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  });
+  $("clear").addEventListener("click", function () {
+    var b = this;
+    if (!clearArmed) { clearArmed = true; b.textContent = "Tap again to delete all"; setTimeout(function () { clearArmed = false; b.textContent = "Clear list"; }, 3000); return; }
+    clearArmed = false; b.textContent = "Clear list"; words = {}; queue = []; save(); render();
+  });
+
+  render(); paint();
+  try { if (localStorage.getItem("wordcatcher.on") === "1" && SR) { want = true; paint(); start(); } } catch (e) {}
+})();
+</script>
+</body>
+</html>
