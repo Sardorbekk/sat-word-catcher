@@ -110,11 +110,12 @@ form { display: flex; gap: 8px; }
   <ul class="list" id="list"></ul>
   <div class="tools">
     <button class="btn" id="clear" type="button" hidden>Clear list</button>
-    <button class="btn" id="export" type="button" hidden>Export as spreadsheet</button>
+    <button class="btn" id="export" type="button" hidden>Export as PDF</button>
     <button class="btn" id="copy" type="button" hidden>Copy list</button>
   </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 (function () {
   "use strict";
@@ -235,11 +236,51 @@ form { display: flex; gap: 8px; }
     var b = this, text = lines().map(function (w) { return w.word + (w.part ? " (" + w.part + ")" : "") + ": " + w.definition + (w.example ? " Example: " + w.example : ""); }).join("\n");
     navigator.clipboard.writeText(text).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Couldn't copy"; }).then(function () { setTimeout(function () { b.textContent = "Copy list"; }, 1600); });
   });
+  function pdfText(v) {
+    return String(v || "").replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...").replace(/\u00A0/g, " ").replace(/[^\x20-\x7E\xA1-\xFF]/g, "");
+  }
   $("export").addEventListener("click", function () {
-    var q = function (v) { return '"' + String(v || "").replace(/"/g, '""') + '"'; };
-    var csv = "\ufeffWord,Part of speech,Definition,Example\r\n" + lines().map(function (w) { return [q(w.word), q(w.part), q(w.definition), q(w.example)].join(","); }).join("\r\n") + "\r\n";
-    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "sat-words.csv";
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    var b = this, flash = function (t) { b.textContent = t; setTimeout(function () { b.textContent = "Export as PDF"; }, 2500); };
+    if (!window.jspdf) { flash("PDF tool didn't load. Reload the page"); return; }
+    var list = lines().filter(function (w) { return w.part || w.example; }).sort(function (x, y) { return x.word.localeCompare(y.word); });
+    if (!list.length) { flash("No defined words yet"); return; }
+    var doc = new window.jspdf.jsPDF({ unit: "pt", format: "a4" });
+    var W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 56, CW = W - M * 2, y = 0;
+    var INK = [20, 33, 61], MUTED = [91, 103, 133], PENCIL = [245, 183, 0], LINE = [215, 221, 235];
+    function head(first) {
+      if (first) {
+        doc.setFillColor.apply(doc, INK); doc.rect(0, 0, W, 118, "F");
+        doc.setFillColor.apply(doc, PENCIL); doc.rect(0, 118, W, 5, "F");
+        doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(30); doc.text("SAT word list", M, 62);
+        doc.setFont("helvetica", "normal"); doc.setFontSize(12);
+        doc.text(list.length + (list.length === 1 ? " word" : " words") + "  |  " + new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }), M, 88);
+        y = 160;
+      } else y = 64;
+    }
+    head(true);
+    list.forEach(function (w, n) {
+      var ex = /^No example sentence/.test(w.example) ? "" : w.example;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(12.5); var def = doc.splitTextToSize(pdfText(w.definition), CW - 18);
+      doc.setFont("helvetica", "italic"); doc.setFontSize(12); var exl = ex ? doc.splitTextToSize("Example:  " + pdfText(ex), CW - 18) : [];
+      var h = 24 + def.length * 17 + (exl.length ? 5 + exl.length * 16 : 0) + 8;
+      if (y + h > H - 60) { doc.addPage(); head(false); }
+      doc.setFillColor.apply(doc, PENCIL); doc.rect(M, y - 15, 4, h - 6, "F");
+      var x = M + 18, word = pdfText(w.word);
+      doc.setTextColor.apply(doc, INK); doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.text(word, x, y);
+      if (w.part) { var ww = doc.getTextWidth(word); doc.setFont("helvetica", "italic"); doc.setFontSize(11.5); doc.setTextColor.apply(doc, MUTED); doc.text(pdfText(w.part), x + ww + 9, y); }
+      y += 22;
+      doc.setTextColor.apply(doc, INK); doc.setFont("helvetica", "normal"); doc.setFontSize(12.5); doc.text(def, x, y); y += def.length * 17;
+      if (exl.length) { y += 5; doc.setTextColor.apply(doc, MUTED); doc.setFont("helvetica", "italic"); doc.setFontSize(12); doc.text(exl, x, y); y += exl.length * 16; }
+      y += 8;
+      if (n < list.length - 1) { doc.setDrawColor.apply(doc, LINE); doc.setLineWidth(0.6); doc.line(M, y - 6, W - M, y - 6); }
+      y += 18;
+    });
+    var pages = doc.getNumberOfPages();
+    for (var i = 1; i <= pages; i++) {
+      doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor.apply(doc, MUTED);
+      doc.text("SAT word list", M, H - 30); doc.text("Page " + i + " of " + pages, W - M, H - 30, { align: "right" });
+    }
+    doc.save("sat-word-list.pdf"); flash("Saved sat-word-list.pdf");
   });
   $("clear").addEventListener("click", function () {
     var b = this;
